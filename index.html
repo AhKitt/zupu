@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title id="pageTitle">族谱</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Ma+Shan+Zheng&display=swap');
+
+  :root {
+    --ink: #1a0f00;
+    --paper: #f5edd6;
+    --paper-dark: #e8d9b5;
+    --vermillion: #c0392b;
+    --gold: #b8860b;
+    --gold-light: #d4a017;
+    --faded: #8b7355;
+    --seal: #9b1c1c;
+    --green: #2e7d52;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Noto Serif SC', serif;
+    min-height: 100vh;
+    background-image:
+      repeating-linear-gradient(0deg, transparent, transparent 29px, rgba(139,115,85,0.08) 30px),
+      repeating-linear-gradient(90deg, transparent, transparent 29px, rgba(139,115,85,0.04) 30px);
+  }
+
+  /* ── Loading overlay ── */
+  #loadingOverlay {
+    position: fixed; inset: 0;
+    background: var(--ink);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 999;
+    transition: opacity 0.6s;
+  }
+  #loadingOverlay .load-title {
+    font-family: 'Ma Shan Zheng', serif;
+    font-size: 48px;
+    color: var(--gold-light);
+    letter-spacing: 0.4em;
+    margin-bottom: 20px;
+  }
+  #loadingOverlay .load-sub {
+    color: var(--faded);
+    font-size: 13px;
+    letter-spacing: 0.3em;
+    margin-bottom: 30px;
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid rgba(184,134,11,0.2);
+    border-top-color: var(--gold);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Sync status ── */
+  #syncStatus {
+    position: fixed; top: 12px; right: 16px;
+    font-size: 12px; letter-spacing: 0.1em;
+    padding: 4px 12px;
+    border-radius: 20px;
+    z-index: 100;
+    transition: all 0.3s;
+  }
+  #syncStatus.syncing  { background: rgba(184,134,11,0.15); color: var(--gold); border: 1px solid var(--gold); }
+  #syncStatus.saved    { background: rgba(46,125,82,0.12);  color: var(--green); border: 1px solid var(--green); }
+  #syncStatus.error    { background: rgba(192,57,43,0.12);  color: var(--vermillion); border: 1px solid var(--vermillion); }
+  #syncStatus.offline  { background: rgba(139,115,85,0.15); color: var(--faded); border: 1px solid var(--faded); }
+
+  header {
+    background: var(--ink);
+    color: var(--paper);
+    text-align: center;
+    padding: 28px 20px 20px;
+    position: relative;
+    border-bottom: 4px solid var(--gold);
+  }
+  header::before, header::after {
+    content: '❧';
+    position: absolute; top: 50%; transform: translateY(-50%);
+    color: var(--gold); font-size: 28px;
+  }
+  header::before { left: 24px; }
+  header::after  { right: 24px; }
+
+  .header-title {
+    font-family: 'Ma Shan Zheng', serif;
+    font-size: clamp(28px, 5vw, 48px);
+    letter-spacing: 0.3em;
+    color: var(--gold-light);
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+  }
+  .header-sub { font-size: 13px; letter-spacing: 0.2em; color: var(--faded); margin-top: 6px; }
+
+  .clan-info-bar {
+    background: var(--ink);
+    display: flex; justify-content: center; flex-wrap: wrap;
+    gap: 30px; padding: 10px 20px;
+    border-bottom: 2px solid var(--gold);
+  }
+  .clan-info-bar input {
+    background: transparent; border: none;
+    border-bottom: 1px solid var(--gold);
+    color: var(--paper);
+    font-family: 'Noto Serif SC', serif; font-size: 14px;
+    text-align: center; width: 160px; padding: 4px; outline: none;
+  }
+  .clan-info-bar input::placeholder { color: var(--faded); }
+  .clan-info-bar label { color: var(--faded); font-size: 12px; letter-spacing: 0.15em; display: block; margin-bottom: 2px; }
+
+  .main {
+    max-width: 1200px; margin: 0 auto; padding: 24px 16px;
+    display: grid; grid-template-columns: 340px 1fr; gap: 24px;
+  }
+
+  .panel {
+    background: rgba(255,255,255,0.4);
+    border: 1px solid var(--gold); border-radius: 2px; padding: 20px;
+    position: relative;
+  }
+  .panel::before {
+    content: ''; position: absolute; inset: 3px;
+    border: 1px solid rgba(184,134,11,0.3); pointer-events: none;
+  }
+  .panel-title {
+    font-family: 'Ma Shan Zheng', serif; font-size: 20px;
+    color: var(--vermillion); text-align: center;
+    letter-spacing: 0.2em; margin-bottom: 16px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--paper-dark);
+    position: relative;
+  }
+  .panel-title::after {
+    content: '◆'; position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%);
+    color: var(--gold); font-size: 12px; background: var(--paper); padding: 0 4px;
+  }
+
+  .form-row { margin-bottom: 12px; }
+  label.field { display: block; font-size: 12px; color: var(--faded); letter-spacing: 0.1em; margin-bottom: 4px; }
+
+  input[type=text], select, textarea {
+    width: 100%; padding: 8px 10px;
+    background: rgba(255,255,255,0.6);
+    border: 1px solid var(--paper-dark); border-radius: 1px;
+    font-family: 'Noto Serif SC', serif; font-size: 14px; color: var(--ink);
+    outline: none; transition: border-color 0.2s;
+  }
+  input[type=text]:focus, select:focus, textarea:focus { border-color: var(--gold); }
+  textarea { resize: vertical; min-height: 60px; }
+
+  .btn {
+    display: block; width: 100%; padding: 10px;
+    background: var(--ink); color: var(--gold-light);
+    border: 1px solid var(--gold);
+    font-family: 'Ma Shan Zheng', serif; font-size: 16px;
+    letter-spacing: 0.3em; cursor: pointer; margin-top: 16px;
+    transition: all 0.2s;
+  }
+  .btn:hover { background: var(--vermillion); color: var(--paper); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { display: inline-block; width: auto; padding: 4px 12px; font-size: 12px; letter-spacing: 0.1em; margin-top: 0; }
+
+  .gen-row { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+  .gen-label {
+    writing-mode: vertical-rl; text-orientation: mixed;
+    font-family: 'Ma Shan Zheng', serif; font-size: 13px;
+    color: var(--vermillion); background: var(--paper-dark);
+    padding: 6px 4px; border: 1px solid var(--paper-dark);
+    min-height: 40px; display: flex; align-items: center; justify-content: center;
+    letter-spacing: 0.1em; flex-shrink: 0;
+  }
+  .gen-members { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; padding-top: 4px; }
+
+  .member-card {
+    background: rgba(255,255,255,0.7); border: 1px solid var(--paper-dark);
+    padding: 6px 10px; cursor: pointer; transition: all 0.2s;
+    text-align: center; min-width: 70px; position: relative;
+  }
+  .member-card:hover { border-color: var(--gold); background: rgba(255,255,255,0.95); transform: translateY(-1px); }
+  .member-card.selected { border-color: var(--vermillion); background: rgba(192,57,43,0.08); }
+  .member-card .name { font-size: 15px; font-weight: 600; }
+  .member-card .dates { font-size: 10px; color: var(--faded); margin-top: 2px; }
+  .member-card .gender-dot { width: 6px; height: 6px; border-radius: 50%; position: absolute; top: 4px; right: 4px; }
+  .member-card .gender-dot.male   { background: #4a7fa5; }
+  .member-card .gender-dot.female { background: #c4748a; }
+
+  .detail-section { border: 1px solid var(--paper-dark); padding: 14px; margin-bottom: 12px; background: rgba(255,255,255,0.5); }
+  .detail-key { font-size: 11px; color: var(--faded); letter-spacing: 0.1em; margin-bottom: 2px; }
+  .detail-val { font-size: 15px; color: var(--ink); margin-bottom: 10px; }
+  .detail-val:last-child { margin-bottom: 0; }
+
+  .beiban-display {
+    text-align: center; padding: 12px;
+    background: var(--ink); color: var(--gold-light);
+    font-family: 'Ma Shan Zheng', serif; font-size: 22px;
+    letter-spacing: 0.4em; border: 1px solid var(--gold); margin-bottom: 16px;
+  }
+  .beiban-display span.current { color: var(--vermillion); font-size: 28px; text-shadow: 0 0 10px rgba(192,57,43,0.4); }
+
+  .tree-connector { text-align: center; color: var(--faded); font-size: 18px; padding: 2px 0; }
+
+  .member-list { max-height: 300px; overflow-y: auto; }
+  .member-list-item {
+    padding: 8px 10px; border-bottom: 1px solid var(--paper-dark);
+    cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-size: 14px;
+  }
+  .member-list-item:hover { background: rgba(184,134,11,0.1); }
+  .member-list-item.active { background: rgba(192,57,43,0.1); color: var(--vermillion); }
+
+  .gen-badge { font-size: 11px; color: var(--faded); background: var(--paper-dark); padding: 1px 6px; border-radius: 2px; }
+  .scroll-panel { max-height: 600px; overflow-y: auto; }
+  .empty-state { text-align: center; color: var(--faded); padding: 40px 20px; font-size: 14px; letter-spacing: 0.1em; }
+
+  .tab-row { display: flex; border-bottom: 1px solid var(--paper-dark); margin-bottom: 16px; }
+  .tab { padding: 8px 16px; font-family: 'Noto Serif SC', serif; font-size: 13px; cursor: pointer; color: var(--faded); border-bottom: 2px solid transparent; transition: all 0.2s; letter-spacing: 0.1em; }
+  .tab.active { color: var(--vermillion); border-bottom-color: var(--vermillion); }
+
+  .online-badge {
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; background: var(--green);
+    margin-right: 6px; animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .collab-note {
+    background: rgba(46,125,82,0.08); border: 1px solid rgba(46,125,82,0.3);
+    padding: 10px 14px; font-size: 12px; color: var(--green);
+    letter-spacing: 0.05em; margin-bottom: 16px; text-align: center;
+    line-height: 1.8;
+  }
+
+  /* Editable header */
+  [contenteditable="true"] {
+    cursor: text;
+    outline: none;
+    border-radius: 2px;
+    transition: background 0.2s;
+  }
+  [contenteditable="true"]:hover {
+    background: rgba(255,255,255,0.08);
+  }
+  [contenteditable="true"]:focus {
+    background: rgba(255,255,255,0.12);
+    box-shadow: 0 0 0 1px rgba(184,134,11,0.5);
+  }
+
+  .clan-info-hint {
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    color: var(--faded);
+    letter-spacing: 0.15em;
+    padding-bottom: 4px;
+    opacity: 0.7;
+  }
+
+  .seal { position: fixed; bottom: 20px; right: 20px; width: 70px; height: 70px; background: var(--seal); border-radius: 4px; display: flex; align-items: center; justify-content: center; color: var(--paper); font-family: 'Ma Shan Zheng', serif; font-size: 18px; writing-mode: vertical-rl; letter-spacing: 0.1em; box-shadow: 3px 3px 0 rgba(0,0,0,0.3); opacity: 0.85; }
+
+  @media (max-width: 768px) {
+    .main { grid-template-columns: 1fr; }
+    header::before, header::after { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loadingOverlay">
+  <div class="load-title" id="loadTitle">族　譜</div>
+  <div class="load-sub">正在连接云端数据库…</div>
+  <div class="spinner"></div>
+</div>
+
+<!-- Sync status -->
+<div id="syncStatus" class="syncing" style="display:none;">⟳ 同步中</div>
+
+<header>
+  <div
+    id="headerTitle"
+    class="header-title"
+    contenteditable="true"
+    spellcheck="false"
+    title="点击编辑标题"
+    oninput="debounceUpdateTitle()"
+  >X　氏　族　谱</div>
+  <div
+    id="headerSub"
+    class="header-sub"
+    contenteditable="true"
+    spellcheck="false"
+    title="点击编辑副标题"
+    oninput="debounceUpdateTitle()"
+  >云端协作 · 承先启后</div>
+  <div style="font-size:10px;color:var(--faded);margin-top:4px;letter-spacing:0.1em;opacity:0.6;">✎ 点击标题或副标题可编辑</div>
+</header>
+
+<div class="clan-info-bar">
+  <div class="clan-info-hint">族谱基本资料 · 点击任意字段可编辑</div>
+  <div>
+    <label>堂号</label>
+    <input type="text" id="tangNum" placeholder="如：汝南堂" oninput="debounceSaveClanInfo()">
+  </div>
+  <div>
+    <label>祖籍（中国原乡）</label>
+    <input type="text" id="clanOrigin" placeholder="如：广东惠州" oninput="debounceSaveClanInfo()">
+  </div>
+  <div>
+    <label>现居地（马来西亚）</label>
+    <input type="text" id="clanLocation" placeholder="如：雪兰莪" oninput="debounceSaveClanInfo()">
+  </div>
+  <div style="display:none;">
+    <label>字辈排行（空格分隔）</label>
+    <input type="text" id="beiban" placeholder="如：志 兴 家 国 荣" oninput="debounceSaveClanInfo()">
+  </div>
+</div>
+
+<div class="main">
+  <!-- LEFT -->
+  <div>
+    <div class="panel" style="margin-bottom:20px;">
+      <div class="collab-note">
+        <span class="online-badge"></span>云端实时协作已启用<br>
+        家人打开同一链接即可共同编辑
+      </div>
+      <div class="panel-title">添加族人</div>
+
+      <div class="form-row">
+        <label class="field">姓名</label>
+        <input type="text" id="f_name" placeholder="全名（如：廖志远）">
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-row">
+          <label class="field">性别</label>
+          <select id="f_gender">
+            <option value="male">男</option>
+            <option value="female">女</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="field">世代（第几世）</label>
+          <input type="text" id="f_gen" placeholder="如：1" oninput="onGenChange()">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-row">
+          <label class="field">生年</label>
+          <input type="text" id="f_born" placeholder="如：1920">
+        </div>
+        <div class="form-row">
+          <label class="field">卒年</label>
+          <input type="text" id="f_died" placeholder="如：1995">
+          <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--faded);cursor:pointer;">
+            <input type="checkbox" id="f_deceased_unknown" onchange="document.getElementById('f_died').disabled=this.checked; if(this.checked) document.getElementById('f_died').value='';">
+            已故，卒年不详
+          </label>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="field">父亲（选择）</label>
+        <select id="f_father" onchange="onFatherChange()"><option value="">— 无/不明 —</option></select>
+        <div id="f_gen_warning" style="display:none;margin-top:6px;padding:6px 10px;background:rgba(184,134,11,0.12);border:1px solid var(--gold);font-size:12px;color:var(--gold);line-height:1.6;"></div>
+      </div>
+      <div class="form-row">
+        <label class="field">配偶姓名</label>
+        <input type="text" id="f_spouse" placeholder="配偶全名">
+      </div>
+      <div class="form-row">
+        <label class="field">祖籍（原乡）</label>
+        <input type="text" id="f_ancestral" placeholder="如：广东惠州客家">
+      </div>
+      <div class="form-row">
+        <label class="field">出生地</label>
+        <input type="text" id="f_birthplace" placeholder="如：雪兰莪瓜拉雪兰莪">
+      </div>
+      <div class="form-row">
+        <label class="field">现居地</label>
+        <input type="text" id="f_place" placeholder="如：吉隆坡">
+      </div>
+      <div class="form-row">
+        <label class="field">备注（功名、事迹等）</label>
+        <textarea id="f_notes" placeholder="如：务农，生有三子，移居吉隆坡…"></textarea>
+      </div>
+
+      <button class="btn" id="addBtn" onclick="addMember()">入　谱</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">族人名册</div>
+      <div style="margin-bottom:10px;position:relative;">
+        <input type="text" id="memberSearch" placeholder="搜索姓名…" oninput="renderMemberList()" style="padding-left:28px;">
+        <span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--faded);font-size:13px;pointer-events:none;">🔍</span>
+      </div>
+      <div class="member-list" id="memberList">
+        <div class="empty-state">正在载入…</div>
+      </div>
+      <div id="memberCount" style="font-size:11px;color:var(--faded);text-align:right;padding-top:6px;letter-spacing:0.05em;"></div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <div class="panel-title">世代批量调整</div>
+      <div style="font-size:12px;color:var(--faded);line-height:1.8;margin-bottom:14px;">
+        发现更早的祖先时，可将现有族人世代整体往后移。<br>
+        例如：全部 +1，再以第1世入谱新祖先。
+      </div>
+      <div class="form-row">
+        <label class="field">调整范围</label>
+        <select id="adj_scope" onchange="document.getElementById('adj_from_row').style.display=this.value==='from'?'block':'none'">
+          <option value="all">全部族人</option>
+          <option value="from">第 N 世及之后</option>
+        </select>
+      </div>
+      <div class="form-row" id="adj_from_row" style="display:none;">
+        <label class="field">从第几世开始调整</label>
+        <input type="text" id="adj_from_gen" placeholder="如：1">
+      </div>
+      <div class="form-row">
+        <label class="field">调整方式</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px;">
+          <select id="adj_dir">
+            <option value="1">＋ 往后（加）</option>
+            <option value="-1">－ 往前（减）</option>
+          </select>
+          <input type="text" id="adj_amount" placeholder="调整几代，如：1">
+        </div>
+      </div>
+      <button class="btn" onclick="batchAdjustGen()" style="background:var(--vermillion);border-color:var(--vermillion);color:#fff;">执行调整</button>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="panel">
+    <div class="tab-row">
+      <div class="tab active" onclick="switchTab('tree', this)">世系图</div>
+      <div class="tab" onclick="switchTab('detail', this)">族人详情</div>
+      <div class="tab" onclick="switchTab('beiban', this)" style="display:none;">字辈查询</div>
+    </div>
+    <div id="tab-tree"><div class="scroll-panel" id="treeView"><div class="empty-state">正在载入…</div></div></div>
+    <div id="tab-detail" style="display:none;"><div id="detailView"><div class="empty-state">请从名册中选择族人查看详情</div></div></div>
+    <div id="tab-beiban" style="display:none;" data-hidden="true"><div id="beibanView"><div class="empty-state">请在上方设置字辈后查询</div></div></div>
+  </div>
+</div>
+
+<div class="seal" id="sealEl">族谱</div>
+
+<!-- Firebase SDK -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getFirestore, collection, doc,
+  onSnapshot, addDoc, deleteDoc, setDoc, updateDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ══════════════════════════════════════════════════════════════════
+//    FIREBASE 配置 — 替换成你自己的 Firebase 项目配置
+//    步骤：Firebase Console → 项目设置 → 你的应用 → firebaseConfig
+// ══════════════════════════════════════════════════════════════════
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+  appId: "YOUR_APP_ID",
+};
+// ══════════════════════════════════════════════════════════════════
+
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let members    = [];
+let clanInfo   = {};
+let selectedId = null;
+let saveTimer  = null;
+
+// ── Sync status UI ────────────────────────────────────────────────────────────
+const syncEl = document.getElementById('syncStatus');
+let syncHideTimer = null;
+function showSync(state, msg) {
+  clearTimeout(syncHideTimer);
+  syncEl.style.display = 'block';
+  syncEl.className = state;
+  syncEl.textContent = msg;
+  if (state === 'saved') {
+    syncHideTimer = setTimeout(() => { syncEl.style.display = 'none'; }, 2500);
+  }
+}
+
+// ── Real-time listener: members ───────────────────────────────────────────────
+let isFirstLoad = true;
+onSnapshot(collection(db, 'members'), (snapshot) => {
+  members = [];
+  snapshot.forEach(d => members.push({ id: d.id, ...d.data() }));
+  render();
+  if (isFirstLoad) {
+    isFirstLoad = false;
+    hideLoading();
+    // Hide any lingering sync status from initial connection
+    syncEl.style.display = 'none';
+  }
+}, (err) => {
+  console.error(err);
+  showSync('error', '✕ 连接失败');
+  hideLoading();
+});
+
+// ── Real-time listener: clan info ─────────────────────────────────────────────
+onSnapshot(doc(db, 'settings', 'clanInfo'), (d) => {
+  if (d.exists()) {
+    clanInfo = d.data();
+    document.getElementById('tangNum').value      = clanInfo.tang     || '';
+    document.getElementById('clanOrigin').value   = clanInfo.origin   || '';
+    document.getElementById('clanLocation').value = clanInfo.location || '';
+    document.getElementById('beiban').value       = clanInfo.beiban   || '';
+    applyTitleFields();
+    renderBeibanView();
+  }
+});
+
+function applyTitleFields() {
+  const title    = clanInfo.title    || 'X　氏　族　谱';
+  const sub      = clanInfo.sub      || '云端协作 · 承先启后';
+  const sealText = clanInfo.seal     || '族谱';
+
+  const titleEl = document.getElementById('headerTitle');
+  const subEl   = document.getElementById('headerSub');
+  const sealEl  = document.getElementById('sealEl');
+  const loadTitle = document.getElementById('loadTitle');
+
+  // Only update if not currently being edited
+  if (document.activeElement !== titleEl) titleEl.textContent = title;
+  if (document.activeElement !== subEl)   subEl.textContent   = sub;
+  sealEl.textContent = sealText;
+  loadTitle.textContent = title.replace(/　/g, ' ');
+  document.getElementById('pageTitle').textContent = title.replace(/　/g, '') + ' · 族谱';
+}
+
+// ── Loading ───────────────────────────────────────────────────────────────────
+function hideLoading() {
+  const el = document.getElementById('loadingOverlay');
+  el.style.opacity = '0';
+  setTimeout(() => el.style.display = 'none', 600);
+}
+
+// ── Add Member ────────────────────────────────────────────────────────────────
+window.addMember = async function() {
+  const name = document.getElementById('f_name').value.trim();
+  if (!name) { alert('请填写姓名'); return; }
+
+  const btn = document.getElementById('addBtn');
+  btn.textContent = '保存中…';
+  btn.disabled = true;
+  showSync('syncing', '⟳ 正在保存…');
+
+  try {
+    await addDoc(collection(db, 'members'), {
+      name,
+      gender:     document.getElementById('f_gender').value,
+      gen:        parseInt(document.getElementById('f_gen').value) || 1,
+      born:       document.getElementById('f_born').value.trim(),
+      died:       document.getElementById('f_died').value.trim(),
+      deceasedUnknown: document.getElementById('f_deceased_unknown').checked,
+      fatherId:   document.getElementById('f_father').value,
+      spouse:     document.getElementById('f_spouse').value.trim(),
+      ancestral:  document.getElementById('f_ancestral').value.trim(),
+      birthplace: document.getElementById('f_birthplace').value.trim(),
+      place:      document.getElementById('f_place').value.trim(),
+      notes:      document.getElementById('f_notes').value.trim(),
+      createdAt:  Date.now(),
+    });
+    showSync('saved', '✓ 已保存');
+    clearForm();
+  } catch(e) {
+    showSync('error', '✕ 保存失败');
+    console.error(e);
+  }
+  btn.textContent = '入　谱';
+  btn.disabled = false;
+};
+
+// ── Delete Member ─────────────────────────────────────────────────────────────
+window.deleteMember = async function(id) {
+  if (!confirm('确认从族谱中删除此人？')) return;
+  showSync('syncing', '⟳ 删除中…');
+  try {
+    await deleteDoc(doc(db, 'members', id));
+    selectedId = null;
+    editMode = false;
+    showSync('saved', '✓ 已删除');
+    switchTab('tree', document.querySelectorAll('.tab')[0]);
+    renderDetailView();
+  } catch(e) {
+    showSync('error', '✕ 删除失败');
+  }
+};
+
+// ── Save Clan Info (debounced) ────────────────────────────────────────────────
+window.debounceSaveClanInfo = function() {
+  clearTimeout(saveTimer);
+  showSync('syncing', '⟳ 同步中…');
+  saveTimer = setTimeout(saveClanInfoNow, 1000);
+};
+
+let titleSaveTimer = null;
+window.debounceUpdateTitle = function() {
+  clearTimeout(titleSaveTimer);
+  showSync('syncing', '⟳ 同步中…');
+  // Update seal live as title changes
+  const titleText = document.getElementById('headerTitle').textContent.trim();
+  const sealEl = document.getElementById('sealEl');
+  // Seal shows first 2 chars of title (strip spaces)
+  const sealText = titleText.replace(/[　\s]/g, '').slice(0, 2) || '族谱';
+  sealEl.textContent = sealText;
+  document.getElementById('pageTitle').textContent = titleText.replace(/[　\s]/g, '').slice(0, 2) + ' · 族谱';
+  titleSaveTimer = setTimeout(saveClanInfoNow, 1000);
+};
+
+async function saveClanInfoNow() {
+  try {
+    const titleText = document.getElementById('headerTitle').textContent.trim();
+    const sealText  = titleText.replace(/[　\s]/g, '').slice(0, 2) || '族谱';
+    await setDoc(doc(db, 'settings', 'clanInfo'), {
+      tang:     document.getElementById('tangNum').value,
+      origin:   document.getElementById('clanOrigin').value,
+      location: document.getElementById('clanLocation').value,
+      beiban:   document.getElementById('beiban').value,
+      title:    titleText,
+      sub:      document.getElementById('headerSub').textContent.trim(),
+      seal:     sealText,
+    });
+    showSync('saved', '✓ 已保存');
+  } catch(e) {
+    showSync('error', '✕ 保存失败');
+  }
+}
+
+// ── Clear Form ────────────────────────────────────────────────────────────────
+function clearForm() {
+  ['f_name','f_born','f_died','f_spouse','f_ancestral','f_birthplace','f_place','f_notes'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('f_gen').value = '';
+  document.getElementById('f_father').value = '';
+  const cb = document.getElementById('f_deceased_unknown');
+  cb.checked = false;
+  document.getElementById('f_died').disabled = false;
+  document.getElementById('f_gen_warning').style.display = 'none';
+}
+
+
+
+// ── Switch Tab ────────────────────────────────────────────────────────────────
+window.switchTab = function(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  ['tree','detail','beiban'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = t===name ? 'block' : 'none';
+  });
+};
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function render() {
+  renderFatherSelect();
+  renderMemberList();
+  renderTreeView();
+  if (!editMode) renderDetailView();
+  renderBeibanView();
+}
+
+function renderFatherSelect() {
+  const sel = document.getElementById('f_father');
+  const val = sel.value;
+  sel.innerHTML = '<option value="">— 无/不明 —</option>';
+  [...members].filter(m=>m.gender==='male').sort((a,b)=>a.gen-b.gen).forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = `${m.name}（第${m.gen}世）`;
+    sel.appendChild(opt);
+  });
+  sel.value = val;
+}
+
+window.renderMemberList = function renderMemberList() {
+  const el      = document.getElementById('memberList');
+  const countEl = document.getElementById('memberCount');
+  const query   = (document.getElementById('memberSearch')?.value || '').trim();
+
+  if (!members.length) {
+    el.innerHTML = '<div class="empty-state">尚无族人记录</div>';
+    if (countEl) countEl.textContent = '';
+    return;
+  }
+
+  let sorted = [...members].sort((a,b) => a.gen - b.gen || (a.name||'').localeCompare(b.name||''));
+
+  if (query) {
+    sorted = sorted.filter(m => (m.name||'').includes(query));
+  }
+
+  if (countEl) {
+    countEl.textContent = query
+      ? `搜索到 ${sorted.length} / ${members.length} 人`
+      : `共 ${members.length} 人`;
+  }
+
+  if (!sorted.length) {
+    el.innerHTML = '<div class="empty-state">找不到符合的族人</div>';
+    return;
+  }
+
+  el.innerHTML = sorted.map(m => `
+    <div class="member-list-item ${m.id===selectedId?'active':''}" onclick="selectMember('${m.id}')">
+      <span>${m.name}</span>
+      <span class="gen-badge">第${m.gen}世</span>
+    </div>
+  `).join('');
+}
+
+// ── Sort helpers ─────────────────────────────────────────────────────────────
+// Parse born year to number; unknown → Infinity (sorted to end)
+function bornVal(m) {
+  const y = parseInt(m.born);
+  return isNaN(y) ? Infinity : y;
+}
+
+// Get the sort key for a member based on the chain of ancestors' born years
+// Returns an array like [fatherFatherBorn, fatherBorn, selfBorn]
+// so that members are grouped by lineage and sorted within each group
+function ancestorSortKey(m) {
+  const key = [];
+  let cur = m;
+  const visited = new Set();
+  while (cur && !visited.has(cur.id)) {
+    visited.add(cur.id);
+    key.unshift(bornVal(cur));
+    cur = cur.fatherId ? members.find(x => x.id === cur.fatherId) : null;
+  }
+  return key;
+}
+
+function compareSortKeys(a, b) {
+  const ka = ancestorSortKey(a);
+  const kb = ancestorSortKey(b);
+  const len = Math.max(ka.length, kb.length);
+  for (let i = 0; i < len; i++) {
+    const va = ka[i] ?? Infinity;
+    const vb = kb[i] ?? Infinity;
+    if (va !== vb) return va - vb;
+  }
+  return 0;
+}
+
+function renderTreeView() {
+  const el = document.getElementById('treeView');
+  if (!members.length) {
+    el.innerHTML = '<div class="empty-state">请先添加族人，世系图将在此展示</div>'; return;
+  }
+
+  const gens = {};
+  members.forEach(m => { if (!gens[m.gen]) gens[m.gen]=[]; gens[m.gen].push(m); });
+  const genKeys = Object.keys(gens).map(Number).sort((a,b)=>a-b);
+
+  el.innerHTML = genKeys.map((g, idx) => {
+    // Sort: by ancestor lineage (father's born year chain), then own born year
+    const sorted = [...gens[g]].sort((a, b) => {
+      // Primary: father's born year (group siblings together by lineage)
+      const fa = a.fatherId ? members.find(x=>x.id===a.fatherId) : null;
+      const fb = b.fatherId ? members.find(x=>x.id===b.fatherId) : null;
+
+      // If same father, sort by own born year
+      if (a.fatherId && a.fatherId === b.fatherId) {
+        return bornVal(a) - bornVal(b);
+      }
+
+      // Different fathers (or no father): sort by full ancestor key
+      const keyDiff = compareSortKeys(a, b);
+      if (keyDiff !== 0) return keyDiff;
+
+      // Fallback: own born year
+      return bornVal(a) - bornVal(b);
+    });
+
+    return `
+      <div class="gen-row">
+        <div class="gen-label">第${g}世</div>
+        <div class="gen-members">
+          ${sorted.map(m => {
+            const father = m.fatherId ? members.find(x=>x.id===m.fatherId) : null;
+            return `
+              <div class="member-card ${m.id===selectedId?'selected':''}" onclick="selectMember('${m.id}')">
+                <div class="gender-dot ${m.gender}"></div>
+                <div class="name">${m.name}</div>
+                ${m.born || m.died || m.deceasedUnknown ? `<div class="dates">${m.born||'?'}${m.died?' – '+m.died : m.deceasedUnknown?' – 已故':''}</div>` : ''}
+                ${father ? `<div class="dates" style="font-size:9px;">↑ ${father.name}</div>` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+      ${idx < genKeys.length-1 ? '<div class="tree-connector">↕</div>' : ''}
+    `;
+  }).join('');
+}
+
+let editMode = false;
+
+window.selectMember = function(id) {
+  selectedId = id;
+  editMode = false;  // 切换族人时重置为查看模式
+  renderMemberList();
+  renderDetailView();
+  switchTab('detail', document.querySelectorAll('.tab')[1]);
+};
+
+window.toggleEditMode = function() {
+  editMode = !editMode;
+  renderDetailView();
+};
+
+function renderDetailView() {
+  const el = document.getElementById('detailView');
+  if (!selectedId) { el.innerHTML = '<div class="empty-state">请从名册中选择族人查看详情</div>'; return; }
+  const m = members.find(x => x.id === selectedId);
+  if (!m) return;
+
+  const father   = m.fatherId ? members.find(x => x.id === m.fatherId) : null;
+  const children = members.filter(x => x.fatherId === m.id);
+  const beiChar  = getBeibanChar(m.gen);
+
+  if (editMode) {
+    // ── 编辑模式 ──────────────────────────────────────────────
+    const fatherOpts = members
+      .filter(x => x.gender === 'male' && x.id !== m.id)
+      .sort((a,b) => a.gen - b.gen)
+      .map(x => `<option value="${x.id}" ${m.fatherId===x.id?'selected':''}>${x.name}（第${x.gen}世）</option>`)
+      .join('');
+
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <div style="font-family:'Ma Shan Zheng',serif;font-size:28px;">${m.name}</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="saveDetailBtn" onclick="updateMember('${m.id}')" style="background:var(--green);border-color:var(--green);color:#fff;">保存修改</button>
+          <button class="btn btn-sm" onclick="toggleEditMode()" style="background:transparent;color:var(--faded);border-color:var(--faded);">取消</button>
+        </div>
+      </div>
+
+
+      <div class="detail-section">
+        <div class="detail-key">世代</div>
+        <div class="detail-val">第 ${m.gen} 世</div>
+        <div class="detail-key">性别</div>
+        <div class="detail-val">${m.gender==='male'?'男':'女'}</div>
+      </div>
+
+      <div class="detail-section">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+          <div>
+            <div class="detail-key">生年</div>
+            <input type="text" id="d_born" value="${m.born||''}" placeholder="如：1920">
+          </div>
+          <div>
+            <div class="detail-key">卒年</div>
+            <input type="text" id="d_died" value="${m.died||''}" placeholder="如：1995" ${m.deceasedUnknown?'disabled':''}>
+            <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--faded);cursor:pointer;">
+              <input type="checkbox" id="d_deceased_unknown" ${m.deceasedUnknown?'checked':''} onchange="document.getElementById('d_died').disabled=this.checked; if(this.checked) document.getElementById('d_died').value='';">
+              已故，卒年不详
+            </label>
+          </div>
+        </div>
+        <div class="detail-key">配偶姓名</div>
+        <input type="text" id="d_spouse" value="${m.spouse||''}" placeholder="配偶全名" style="margin-bottom:10px;">
+        <div class="detail-key">父亲</div>
+        <select id="d_father" style="margin-bottom:10px;">
+          <option value="">— 无/不明 —</option>
+          ${fatherOpts}
+        </select>
+        <div class="detail-key">祖籍（原乡）</div>
+        <input type="text" id="d_ancestral" value="${m.ancestral||''}" placeholder="如：广东惠州客家" style="margin-bottom:10px;">
+        <div class="detail-key">出生地</div>
+        <input type="text" id="d_birthplace" value="${m.birthplace||''}" placeholder="如：雪兰莪瓜拉雪兰莪" style="margin-bottom:10px;">
+        <div class="detail-key">现居地</div>
+        <input type="text" id="d_place" value="${m.place||''}" placeholder="如：吉隆坡" style="margin-bottom:10px;">
+        <div class="detail-key">备注（功名、事迹等）</div>
+        <textarea id="d_notes" placeholder="如：务农，生有三子…">${m.notes||''}</textarea>
+      </div>
+
+      ${children.length ? `
+        <div class="detail-section">
+          <div class="detail-key">子女（${children.length}人）</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+            ${children.map(c=>`<span style="cursor:pointer;color:var(--vermillion);font-size:14px;padding:4px 10px;border:1px solid var(--paper-dark);background:rgba(255,255,255,0.6);" onclick="selectMember('${c.id}')">${c.name}</span>`).join('')}
+          </div>
+        </div>` : ''}
+    `;
+
+  } else {
+    // ── 查看模式 ──────────────────────────────────────────────
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <div style="font-family:'Ma Shan Zheng',serif;font-size:28px;">${m.name}</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" onclick="toggleEditMode()" style="background:var(--ink);color:var(--gold-light);">✎ 修改</button>
+          <button class="btn btn-sm" onclick="deleteMember('${m.id}')">删除</button>
+        </div>
+      </div>
+
+
+      <div class="detail-section">
+        <div class="detail-key">世代</div><div class="detail-val">第 ${m.gen} 世</div>
+        <div class="detail-key">性别</div><div class="detail-val">${m.gender==='male'?'男':'女'}</div>
+        <div class="detail-key">生卒年</div>
+        <div class="detail-val">
+          ${m.born ? m.born+'年' : '生年不详'}
+          ${m.died ? ' — '+m.died+'年' : m.deceasedUnknown ? ' — 已故，卒年不详' : ' （在世）'}
+        </div>
+        ${m.spouse ? `<div class="detail-key">配偶</div><div class="detail-val">${m.spouse}</div>` : ''}
+        ${m.ancestral ? `<div class="detail-key">祖籍（原乡）</div><div class="detail-val">${m.ancestral}</div>` : ''}
+        ${m.birthplace ? `<div class="detail-key">出生地</div><div class="detail-val">${m.birthplace}</div>` : ''}
+        ${m.place ? `<div class="detail-key">现居地</div><div class="detail-val">${m.place}</div>` : ''}
+        ${m.notes ? `<div class="detail-key">备注</div><div class="detail-val" style="font-size:14px;line-height:1.8;">${m.notes}</div>` : ''}
+      </div>
+
+      ${father ? `
+        <div class="detail-section">
+          <div class="detail-key">父亲</div>
+          <div class="detail-val" style="cursor:pointer;color:var(--vermillion);" onclick="selectMember('${father.id}')">
+            ${father.name}（第${father.gen}世）↗
+          </div>
+        </div>` : ''}
+
+      ${children.length ? `
+        <div class="detail-section">
+          <div class="detail-key">子女（${children.length}人）</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+            ${children.map(c=>`<span style="cursor:pointer;color:var(--vermillion);font-size:14px;padding:4px 10px;border:1px solid var(--paper-dark);background:rgba(255,255,255,0.6);" onclick="selectMember('${c.id}')">${c.name}</span>`).join('')}
+          </div>
+        </div>` : ''}
+    `;
+  }
+}
+
+// ── Update Member ─────────────────────────────────────────────────────────────
+window.updateMember = async function(id) {
+  const btn = document.getElementById('saveDetailBtn');
+  btn.textContent = '保存中…';
+  btn.disabled = true;
+  showSync('syncing', '⟳ 正在保存…');
+
+  try {
+    await updateDoc(doc(db, 'members', id), {
+      born:       document.getElementById('d_born').value.trim(),
+      died:       document.getElementById('d_died').value.trim(),
+      deceasedUnknown: document.getElementById('d_deceased_unknown').checked,
+      spouse:     document.getElementById('d_spouse').value.trim(),
+      fatherId:   document.getElementById('d_father').value,
+      ancestral:  document.getElementById('d_ancestral').value.trim(),
+      birthplace: document.getElementById('d_birthplace').value.trim(),
+      place:      document.getElementById('d_place').value.trim(),
+      notes:      document.getElementById('d_notes').value.trim(),
+      updatedAt:  Date.now(),
+    });
+    showSync('saved', '✓ 修改已保存');
+    editMode = false;
+    renderDetailView();
+  } catch(e) {
+    showSync('error', '✕ 保存失败');
+    console.error(e);
+  }
+  btn.textContent = '保存修改';
+  btn.disabled = false;
+};
+
+function getBeibanChars() {
+  const raw = (clanInfo.beiban || document.getElementById('beiban').value || '').trim();
+  return raw ? raw.split(/[\s　,，]+/).filter(x=>x) : [];
+}
+function getBeibanChar(gen) { return getBeibanChars()[gen-1] || ''; }
+
+function renderBeibanView() {
+  const el = document.getElementById('beibanView');
+  const chars = getBeibanChars();
+  if (!chars.length) { el.innerHTML = '<div class="empty-state">请在上方字辈栏中填写字辈（以空格分隔）</div>'; return; }
+
+  const maxGen = Math.max(...members.map(m=>m.gen), chars.length);
+  el.innerHTML = `
+    <div style="text-align:center;margin-bottom:20px;">
+      <div style="font-size:12px;color:var(--faded);letter-spacing:0.2em;margin-bottom:12px;">廖氏字辈排行</div>
+      <div style="font-family:'Ma Shan Zheng',serif;font-size:24px;color:var(--gold);letter-spacing:0.5em;line-height:2;">
+        ${chars.join('　')}
+      </div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead>
+        <tr>
+          <th style="text-align:left;padding:8px 10px;border-bottom:2px solid var(--paper-dark);color:var(--faded);font-weight:400;letter-spacing:0.1em;">世代</th>
+          <th style="text-align:center;padding:8px;border-bottom:2px solid var(--paper-dark);color:var(--faded);font-weight:400;">字辈</th>
+          <th style="text-align:left;padding:8px 10px;border-bottom:2px solid var(--paper-dark);color:var(--faded);font-weight:400;">族人</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${Array.from({length: maxGen}, (_,i) => {
+          const gen = i+1;
+          const ch  = chars[i] || '—';
+          const mems = members.filter(m=>m.gen===gen);
+          return `
+            <tr style="${mems.length?'':'opacity:0.5'}">
+              <td style="padding:8px 10px;border-bottom:1px solid var(--paper-dark);">第${gen}世</td>
+              <td style="padding:8px;border-bottom:1px solid var(--paper-dark);text-align:center;">
+                <span style="font-family:'Ma Shan Zheng',serif;font-size:22px;color:var(--vermillion);">${ch}</span>
+              </td>
+              <td style="padding:8px 10px;border-bottom:1px solid var(--paper-dark);">
+                ${mems.length
+                  ? mems.map(m=>`<span style="cursor:pointer;margin-right:8px;" onclick="selectMember('${m.id}')">${m.name}</span>`).join('')
+                  : '<span style="color:var(--faded);font-size:12px;">暂无记录</span>'}
+              </td>
+            </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+// ── Father / Gen smart link ──────────────────────────────────────────────────
+window.onFatherChange = function() {
+  const fatherId = document.getElementById('f_father').value;
+  const genInput = document.getElementById('f_gen');
+  const warning  = document.getElementById('f_gen_warning');
+
+  if (!fatherId) {
+    warning.style.display = 'none';
+    return;
+  }
+
+  const father = members.find(m => m.id === fatherId);
+  if (!father) return;
+
+  const expectedGen = father.gen + 1;
+
+  // Auto-fill if gen is empty
+  if (!genInput.value.trim()) {
+    genInput.value = expectedGen;
+    warning.style.display = 'none';
+    return;
+  }
+
+  // Check mismatch
+  checkGenWarning(parseInt(genInput.value), father);
+};
+
+window.onGenChange = function() {
+  const fatherId = document.getElementById('f_father').value;
+  if (!fatherId) return;
+  const father = members.find(m => m.id === fatherId);
+  if (!father) return;
+  const gen = parseInt(document.getElementById('f_gen').value);
+  checkGenWarning(gen, father);
+};
+
+function checkGenWarning(gen, father) {
+  const warning = document.getElementById('f_gen_warning');
+  const expectedGen = father.gen + 1;
+  if (!gen || gen === expectedGen) {
+    warning.style.display = 'none';
+  } else if (gen === father.gen) {
+    warning.style.display = 'block';
+    warning.textContent = '⚠ 所填世代（第'+gen+'世）与父亲（第'+father.gen+'世）相同，请确认是否正确。若为过继或特殊情况可忽略此提示。';
+  } else if (gen < father.gen) {
+    warning.style.display = 'block';
+    warning.textContent = '⚠ 所填世代（第'+gen+'世）早于父亲（第'+father.gen+'世），请确认是否正确。';
+  } else if (gen > expectedGen) {
+    warning.style.display = 'block';
+    warning.textContent = '⚠ 所填世代（第'+gen+'世）比父亲晚了 '+(gen-father.gen-1)+' 代以上，通常应为第'+expectedGen+'世，请确认是否正确。';
+  } else {
+    warning.style.display = 'none';
+  }
+}
+
+// ── Batch Adjust Generation ───────────────────────────────────────────────────
+window.batchAdjustGen = async function() {
+  const scope   = document.getElementById('adj_scope').value;
+  const dir     = parseInt(document.getElementById('adj_dir').value);
+  const amount  = parseInt(document.getElementById('adj_amount').value);
+  const fromGen = parseInt(document.getElementById('adj_from_gen').value);
+
+  if (!amount || amount < 1) { alert('请填写调整的代数（如：1）'); return; }
+  if (scope === 'from' && (!fromGen || fromGen < 1)) { alert('请填写从第几世开始调整'); return; }
+
+  const delta = dir * amount;
+
+  const affected = members.filter(m => scope === 'all' ? true : m.gen >= fromGen);
+  if (!affected.length) { alert('没有符合条件的族人'); return; }
+
+  if (affected.some(m => m.gen + delta < 1)) {
+    alert('调整后部分族人世代会小于第1世，请减少调整代数或缩小范围');
+    return;
+  }
+
+  const scopeText = scope === 'all' ? '全部族人' : `第${fromGen}世及之后`;
+  const dirText   = delta > 0 ? `+${delta}` : `${delta}`;
+  if (!confirm(`确认将【${scopeText}】的世代全部调整 ${dirText} 代？\n共影响 ${affected.length} 人，此操作不可撤销。`)) return;
+
+  showSync('syncing', '⟳ 批量更新中…');
+
+  try {
+    const { writeBatch } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const batch = writeBatch(db);
+    affected.forEach(m => {
+      batch.update(doc(db, 'members', m.id), { gen: m.gen + delta });
+    });
+    await batch.commit();
+    showSync('saved', `✓ 已调整 ${affected.length} 人的世代`);
+    document.getElementById('adj_amount').value = '';
+  } catch(e) {
+    showSync('error', '✕ 调整失败');
+    console.error(e);
+  }
+};
+
+// expose for inline handlers
+window.render = render;
+</script>
+</body>
+</html>
