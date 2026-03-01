@@ -268,6 +268,12 @@
     .main { grid-template-columns: 1fr; }
     header::before, header::after { display: none; }
   }
+
+  /* ── Print / Export styles ── */
+  @media print {
+    body { background: white !important; background-image: none !important; }
+    #loadingOverlay, #syncStatus, .seal { display: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -437,10 +443,13 @@
 
   <!-- RIGHT -->
   <div class="panel">
-    <div class="tab-row">
-      <div class="tab active" onclick="switchTab('tree', this)">世系图</div>
-      <div class="tab" onclick="switchTab('detail', this)">族人详情</div>
-      <div class="tab" onclick="switchTab('beiban', this)" style="display:none;">字辈查询</div>
+    <div class="tab-row" style="justify-content:space-between;align-items:center;">
+      <div style="display:flex;">
+        <div class="tab active" onclick="switchTab('tree', this)">世系图</div>
+        <div class="tab" onclick="switchTab('detail', this)">族人详情</div>
+        <div class="tab" onclick="switchTab('beiban', this)" style="display:none;">字辈查询</div>
+      </div>
+      <button onclick="exportPDF()" style="font-family:'Noto Serif SC',serif;font-size:12px;padding:4px 14px;background:var(--ink);color:var(--gold-light);border:1px solid var(--gold);cursor:pointer;letter-spacing:0.1em;margin-right:4px;">⬇ 导出族谱</button>
     </div>
     <div id="tab-tree"><div class="scroll-panel" id="treeView"><div class="empty-state">正在载入…</div></div></div>
     <div id="tab-detail" style="display:none;"><div id="detailView"><div class="empty-state">请从名册中选择族人查看详情</div></div></div>
@@ -1121,6 +1130,238 @@ window.batchAdjustGen = async function() {
     showSync('error', '✕ 调整失败');
     console.error(e);
   }
+};
+
+
+// ── Export PDF ────────────────────────────────────────────────────────────────
+window.exportPDF = function() {
+  const title    = document.getElementById('headerTitle').textContent.trim() || '族谱';
+  const sub      = document.getElementById('headerSub').textContent.trim()   || '';
+  const tang     = clanInfo.tang     || '';
+  const origin   = clanInfo.origin   || '';
+  const location = clanInfo.location || '';
+
+  // ── Sort helpers (same as tree view) ──
+  function bornValE(m) { const y = parseInt(m.born); return isNaN(y) ? Infinity : y; }
+  function ancestorKeyE(m) {
+    const key = []; let cur = m; const vis = new Set();
+    while (cur && !vis.has(cur.id)) {
+      vis.add(cur.id); key.unshift(bornValE(cur));
+      cur = cur.fatherId ? members.find(x => x.id === cur.fatherId) : null;
+    }
+    return key;
+  }
+  function cmpKeys(a, b) {
+    const ka = ancestorKeyE(a), kb = ancestorKeyE(b);
+    for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
+      const d = (ka[i]??Infinity) - (kb[i]??Infinity);
+      if (d !== 0) return d;
+    }
+    return 0;
+  }
+
+  // ── Build generation groups ──
+  const gens = {};
+  members.forEach(m => { if (!gens[m.gen]) gens[m.gen]=[]; gens[m.gen].push(m); });
+  const genKeys = Object.keys(gens).map(Number).sort((a,b)=>a-b);
+
+  // ── Render tree section ──
+  const treeHTML = genKeys.map(g => {
+    const sorted = [...gens[g]].sort((a,b) => {
+      if (a.fatherId && a.fatherId === b.fatherId) return bornValE(a) - bornValE(b);
+      const d = cmpKeys(a,b); return d !== 0 ? d : bornValE(a) - bornValE(b);
+    });
+    return `
+      <div class="p-gen-row">
+        <div class="p-gen-label">第${g}世</div>
+        <div class="p-gen-members">
+          ${sorted.map(m => {
+            const father = m.fatherId ? members.find(x=>x.id===m.fatherId) : null;
+            const lifespan = m.born || m.died || m.deceasedUnknown
+              ? (m.born||'?') + (m.died ? '–'+m.died : m.deceasedUnknown ? '–已故' : '')
+              : '';
+            return `<div class="p-member-card ${m.gender}">
+              <div class="p-name">${m.name}</div>
+              ${lifespan ? `<div class="p-dates">${lifespan}</div>` : ''}
+              ${father  ? `<div class="p-dates">↑${father.name}</div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }).join('<div class="p-connector">↕</div>');
+
+  // ── Render roster section ──
+  const allSorted = [...members].sort((a,b) => {
+    if (a.gen !== b.gen) return a.gen - b.gen;
+    if (a.fatherId && a.fatherId === b.fatherId) return bornValE(a) - bornValE(b);
+    return cmpKeys(a,b);
+  });
+
+  const rosterHTML = allSorted.map((m, i) => {
+    const father   = m.fatherId ? members.find(x=>x.id===m.fatherId) : null;
+    const children = members.filter(x=>x.fatherId===m.id);
+    const life = m.born || m.died || m.deceasedUnknown
+      ? (m.born ? m.born+'年' : '生年不详') + (m.died ? '—'+m.died+'年' : m.deceasedUnknown ? '—已故，卒年不详' : '（在世）')
+      : '';
+    return `
+      <tr class="${i%2===0?'even':'odd'}">
+        <td>${m.gen}</td>
+        <td><strong>${m.name}</strong></td>
+        <td>${m.gender==='male'?'男':'女'}</td>
+        <td>${life}</td>
+        <td>${m.spouse||''}</td>
+        <td>${father?father.name:''}</td>
+        <td>${children.map(c=>c.name).join('、')}</td>
+        <td>${m.ancestral||''}</td>
+        <td>${m.birthplace||''}</td>
+        <td>${m.place||''}</td>
+        <td>${m.notes||''}</td>
+      </tr>`;
+  }).join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>${title}</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Ma+Shan+Zheng&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Noto Serif SC', serif; color: #1a0f00; background: white; }
+
+  /* Cover */
+  .cover {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    height: 100vh;
+    max-height: 100vh;
+    border: 8px double #b8860b;
+    margin: 10px;
+    padding: 30px 40px;
+    page-break-after: always;
+    overflow: hidden;
+  }
+  .cover-title {
+    font-family: 'Ma Shan Zheng', serif;
+    font-size: 56px; letter-spacing: 0.4em;
+    color: #1a0f00; margin-bottom: 10px;
+  }
+  .cover-sub {
+    font-size: 15px; color: #8b7355;
+    letter-spacing: 0.3em; margin-bottom: 30px;
+  }
+  .cover-info {
+    border-top: 1px solid #b8860b;
+    padding-top: 20px; width: 60%;
+    text-align: center;
+  }
+  .cover-info-row {
+    font-size: 14px; letter-spacing: 0.15em;
+    color: #1a0f00; margin-bottom: 8px;
+  }
+  .cover-info-label { color: #8b7355; margin-right: 8px; }
+  .cover-stat {
+    margin-top: 20px; font-size: 13px;
+    color: #8b7355; letter-spacing: 0.1em;
+  }
+  .cover-date {
+    margin-top: 6px; font-size: 12px; color: #b8a080;
+  }
+
+  /* Section title */
+  .section-title {
+    font-family: 'Ma Shan Zheng', serif;
+    font-size: 28px; color: #c0392b;
+    text-align: center; letter-spacing: 0.3em;
+    margin: 30px 0 20px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #e8d9b5;
+  }
+
+  /* Tree */
+  .p-gen-row { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+  .p-gen-label {
+    writing-mode: vertical-rl; font-family: 'Ma Shan Zheng', serif;
+    font-size: 13px; color: #c0392b; background: #f0e8d0;
+    padding: 6px 4px; border: 1px solid #e8d9b5;
+    min-height: 40px; display: flex; align-items: center;
+    justify-content: center; flex-shrink: 0;
+  }
+  .p-gen-members { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+  .p-member-card {
+    border: 1px solid #e8d9b5; padding: 5px 8px;
+    text-align: center; min-width: 65px;
+    background: #faf6ec;
+  }
+  .p-member-card.female { background: #fdf0f3; border-color: #e8c4cc; }
+  .p-name { font-size: 14px; font-weight: 600; }
+  .p-dates { font-size: 9px; color: #8b7355; margin-top: 2px; }
+  .p-connector { text-align: center; color: #8b7355; padding: 2px 0; }
+
+  /* Roster table */
+  .roster { page-break-before: always; padding: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px; }
+  th {
+    background: #1a0f00; color: #d4a017;
+    padding: 6px 6px; text-align: left;
+    font-weight: 400; letter-spacing: 0.1em;
+  }
+  td { padding: 5px 6px; border-bottom: 1px solid #e8d9b5; vertical-align: top; }
+  tr.even td { background: #faf6ec; }
+  tr.odd  td { background: white; }
+
+  @media print {
+    @page { margin: 0; size: A4 portrait; }
+    @page :first { size: A4 portrait; }
+    .cover { margin: 10mm; height: calc(100vh - 20mm); }
+    .roster { page-break-before: always; }
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Cover -->
+<div class="cover">
+  <div class="cover-title">${title}</div>
+  ${sub ? `<div class="cover-sub">${sub}</div>` : ''}
+  <div class="cover-info">
+    ${tang     ? `<div class="cover-info-row"><span class="cover-info-label">堂号</span>${tang}</div>` : ''}
+    ${origin   ? `<div class="cover-info-row"><span class="cover-info-label">祖籍</span>${origin}</div>` : ''}
+    ${location ? `<div class="cover-info-row"><span class="cover-info-label">现居地</span>${location}</div>` : ''}
+    <div class="cover-stat">共 ${members.length} 位族人 · ${genKeys.length} 个世代</div>
+    <div class="cover-date">编制于 ${new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'})}</div>
+  </div>
+</div>
+
+<!-- Tree -->
+<div style="padding:20px;">
+  <div class="section-title">世　系　图</div>
+  ${treeHTML}
+</div>
+
+<!-- Roster -->
+<div class="roster">
+  <div class="section-title">族　人　名　册</div>
+  <table>
+    <thead>
+      <tr>
+        <th>世代</th><th>姓名</th><th>性别</th><th>生卒年</th>
+        <th>配偶</th><th>父亲</th><th>子女</th>
+        <th>祖籍</th><th>出生地</th><th>现居地</th><th>备注</th>
+      </tr>
+    </thead>
+    <tbody>${rosterHTML}</tbody>
+  </table>
+</div>
+
+<script>window.onload = () => window.print();<\/script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  win.document.write(html);
+  win.document.close();
 };
 
 // expose for inline handlers
